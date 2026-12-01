@@ -1,0 +1,64 @@
+services:
+  api:
+    image: ${IMAGE_NAME:?Set IMAGE_NAME to the ECR image URI}
+    environment:
+      SPRING_PROFILES_ACTIVE: container,aws
+      DB_URL: ${DB_URL:?Set DB_URL to the private RDS JDBC URL}
+      DB_USERNAME: ${DB_USERNAME:-ruta_limpia}
+      AWS_SQS_SOLICITUDES_QUEUE_URL: ${AWS_SQS_SOLICITUDES_QUEUE_URL:?Set AWS_SQS_SOLICITUDES_QUEUE_URL}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?Set CORS_ALLOWED_ORIGINS}
+    secrets:
+      - source: db_password
+        target: spring.datasource.password
+      - source: jwt_secret
+        target: app.jwt.secret
+    ports:
+      - target: 8080
+        published: 8080
+        protocol: tcp
+        mode: ingress
+    networks:
+      - backend
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 45s
+      retries: 3
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 768M
+        reservations:
+          cpus: "0.25"
+          memory: 384M
+      restart_policy:
+        condition: on-failure
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      rollback_config:
+        parallelism: 1
+        order: stop-first
+
+networks:
+  backend:
+    driver: overlay
+    attachable: false
+
+secrets:
+  db_password:
+    external: true
+  jwt_secret:
+    external: true

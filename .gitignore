@@ -1,5 +1,10 @@
 HELP.md
 target/
+secrets/
+.env
+.env.*
+!.env.example
+.aws-sam/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
