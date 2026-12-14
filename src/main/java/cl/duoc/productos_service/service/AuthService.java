@@ -4,6 +4,7 @@ import cl.duoc.productos_service.dto.RegistroRequest;
 import cl.duoc.productos_service.model.ComunaCamion;
 import cl.duoc.productos_service.model.Usuario;
 import cl.duoc.productos_service.model.UsuCliente;
+import cl.duoc.productos_service.model.UsuConductor;
 import cl.duoc.productos_service.repository.CamionRepository;
 import cl.duoc.productos_service.repository.OrdenRepository;
 import cl.duoc.productos_service.repository.RechazoSolicitudRepository;
@@ -18,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -65,11 +67,6 @@ public class AuthService {
     }
 
     @Transactional
-    public Usuario registrar(String username, String password) {
-        return crear(username, password, "USER");
-    }
-
-    @Transactional
     public Usuario registrar(RegistroRequest request) {
         String username = normalizarUsername(request.username());
         validarNombreYClave(username, request.password());
@@ -100,18 +97,36 @@ public class AuthService {
         if (usuarioRepository.existsByUsernameIgnoreCase(nombreNormalizado)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ese nombre de usuario ya está registrado");
         }
-        Usuario usuario = crearEntidad(nombreNormalizado, password, rolNormalizado);
-        usuario.setRut("AUTO-" + UUID.randomUUID().toString().replace("-", "").substring(0, 15));
-        usuario.setNombre(nombreNormalizado);
-        usuario.setApellido("Usuario");
-        usuario.setEdad(18);
-        usuario.setComuna(ComunaCamion.LA_FLORIDA);
-        usuario.setCalle("Sin especificar");
-        usuario.setNumCalle(1);
-        usuario = usuarioRepository.save(usuario);
-        if ("USER".equals(rolNormalizado) || "CLIENTE".equals(rolNormalizado)) {
+        Usuario usuario = crearUsuarioBasico(nombreNormalizado, password, rolNormalizado);
+        if ("CLIENTE".equals(rolNormalizado)) {
             clienteRepository.save(new UsuCliente(usuario));
         }
+        return usuario;
+    }
+
+    @Transactional
+    public Usuario crearConductor(
+            String username,
+            String password,
+            String tipoLicencia,
+            LocalDate fechaVencimientoLicencia) {
+        String nombreNormalizado = normalizarUsername(username);
+        validarNombreYClave(nombreNormalizado, password);
+        if (tipoLicencia == null || tipoLicencia.isBlank() || tipoLicencia.length() > 20) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "El tipo de licencia es obligatorio y no debe superar 20 caracteres");
+        }
+        if (fechaVencimientoLicencia == null || fechaVencimientoLicencia.isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "La licencia debe tener una fecha de vencimiento vigente");
+        }
+        if (usuarioRepository.existsByUsernameIgnoreCase(nombreNormalizado)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ese nombre de usuario ya está registrado");
+        }
+
+        Usuario usuario = crearUsuarioBasico(nombreNormalizado, password, "CONDUCTOR");
+        conductorRepository.save(new UsuConductor(
+                usuario, tipoLicencia.trim(), fechaVencimientoLicencia));
         return usuario;
     }
 
@@ -133,11 +148,18 @@ public class AuthService {
                             HttpStatus.CONFLICT, "Ese nombre de usuario ya está registrado");
                 });
 
-        String rolNuevo = normalizarRol(rol);
+        String rolNuevo = normalizarRol(
+                rol,
+                "USER".equals(usuario.getRol()),
+                "CONDUCTOR".equals(usuario.getRol()));
         if (usuario.getId().equals(actorId)
                 && !usuario.getRol().equals(rolNuevo)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "No puedes cambiar tu propio rol");
+        }
+        if ("CONDUCTOR".equals(usuario.getRol()) && !"CONDUCTOR".equals(rolNuevo)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Conserva el rol CONDUCTOR para mantener su perfil y asignación");
         }
         if ("ADMIN".equals(usuario.getRol())
                 && !"ADMIN".equals(rolNuevo)
@@ -193,6 +215,10 @@ public class AuthService {
         return usuarioRepository.findAllByOrderByIdAsc();
     }
 
+    public List<UsuConductor> listarConductores() {
+        return conductorRepository.findAll();
+    }
+
     public List<Usuario> listarUsuarios() {
         return usuarioRepository.findAllByRolOrderByUsernameAsc("USER");
     }
@@ -220,15 +246,38 @@ public class AuthService {
     }
 
     private String normalizarRol(String rol) {
+        return normalizarRol(rol, false, false);
+    }
+
+    private String normalizarRol(String rol, boolean permitirUser, boolean permitirConductor) {
         if (rol == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El rol es obligatorio");
         }
         String normalizado = rol.trim().toUpperCase();
-        if (!List.of("USER", "CLIENTE", "ADMIN").contains(normalizado)) {
+        List<String> rolesPermitidos = new java.util.ArrayList<>(List.of("CLIENTE", "ADMIN"));
+        if (permitirUser) {
+            rolesPermitidos.add("USER");
+        }
+        if (permitirConductor) {
+            rolesPermitidos.add("CONDUCTOR");
+        }
+        if (!rolesPermitidos.contains(normalizado)) {
             throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "El rol debe ser USER, CLIENTE o ADMIN");
+                    HttpStatus.BAD_REQUEST, "Rol no permitido para esta operación: " + normalizado);
         }
         return normalizado;
+    }
+
+    private Usuario crearUsuarioBasico(String username, String password, String rol) {
+        Usuario usuario = crearEntidad(username, password, rol);
+        usuario.setRut("AUTO-" + UUID.randomUUID().toString().replace("-", "").substring(0, 15));
+        usuario.setNombre(username);
+        usuario.setApellido("Usuario");
+        usuario.setEdad(18);
+        usuario.setComuna(ComunaCamion.LA_FLORIDA);
+        usuario.setCalle("Sin especificar");
+        usuario.setNumCalle(1);
+        return usuarioRepository.save(usuario);
     }
 
     private void validarNombreYClave(String username, String password) {

@@ -1,0 +1,19 @@
+batch: aws-proyecto-il3
+status: partial
+completed:
+  - AWS CLI v2 installed
+  - Docker Desktop engine started
+  - Spring Boot tests passed
+  - Flask tests passed
+  - Spring AWS PostgreSQL profile added
+  - Docker Compose stack added
+  - Docker Swarm infrastructure template added
+  - ECR, RDS, SQS, Lambda, ALB and EC2 infrastructure template added
+  - GitHub Actions OIDC deployment pipeline added
+  - Postman collection added
+blocked:
+  - AWS account authorization not completed
+  - AWS CLI credentials not configured
+  - CloudFormation stack not deployed
+  - Docker Swarm cloud nodes not initialized
+  - Cloud resource accessibility not verified

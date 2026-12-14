@@ -1,6 +1,6 @@
 package cl.duoc.productos_service;
 
-import cl.duoc.productos_service.console.ConsolaInicioSesion;
+import cl.duoc.productos_service.console.ConsolaOrdenes;
 import cl.duoc.productos_service.dto.NuevaSolicitudRequest;
 import cl.duoc.productos_service.model.Camion;
 import cl.duoc.productos_service.model.ComunaCamion;
@@ -14,6 +14,8 @@ import cl.duoc.productos_service.repository.FlotaRepository;
 import cl.duoc.productos_service.repository.SolicitudRepository;
 import cl.duoc.productos_service.repository.UsuClienteRepository;
 import cl.duoc.productos_service.service.AuthService;
+import cl.duoc.productos_service.service.CamionService;
+import cl.duoc.productos_service.service.OrdenService;
 import cl.duoc.productos_service.service.SolicitudService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +26,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -31,7 +34,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -128,16 +130,11 @@ class FlujoClienteTests {
         String respuestas = String.join("\n",
                 "1",
                 "cliente1",
-                "Cliente1234",
-                "1",
-                "",
                 "2",
+                "1",
                 "2",
                 "250",
-                "",
-                "1",
-                "",
-                "3",
+                "7",
                 "0",
                 "");
         ByteArrayInputStream entradaAnterior = new ByteArrayInputStream(respuestas.getBytes(StandardCharsets.UTF_8));
@@ -147,22 +144,68 @@ class FlujoClienteTests {
         try {
             System.setIn(entradaAnterior);
             System.setOut(new PrintStream(salida, true, StandardCharsets.UTF_8));
-            new ConsolaInicioSesion(authService, solicitudService).run();
+            new ConsolaOrdenes(
+                    authService,
+                    mock(OrdenService.class),
+                    mock(CamionService.class),
+                    solicitudService,
+                    prompt -> "Cliente1234").run();
         } finally {
             System.setIn(entradaOriginal);
             System.setOut(salidaOriginal);
         }
 
         assertThat(salida.toString(StandardCharsets.UTF_8))
-                .contains("Ver mis solicitudes")
-                .contains("FORMULARIO DE NUEVA SOLICITUD")
+                .contains("MENÚ DE CLIENTE/USUARIO")
                 .contains("Solicitud #501 creada correctamente");
-        verify(solicitudService, times(2)).listarPropias("cliente1");
+        verify(solicitudService).listarPropias("cliente1");
         ArgumentCaptor<NuevaSolicitudRequest> requestCaptor =
                 ArgumentCaptor.forClass(NuevaSolicitudRequest.class);
         verify(solicitudService).crear(eq("cliente1"), requestCaptor.capture());
         assertThat(requestCaptor.getValue().tipoBasura()).isEqualTo(TipoBasura.BASURA);
         assertThat(requestCaptor.getValue().pesoKg()).isEqualTo(250);
+    }
+
+    @Test
+    void altaNuevaCreaConductorConPerfilDeLicencia() {
+        AuthService authService = mock(AuthService.class);
+        Usuario conductor = mock(Usuario.class);
+        when(conductor.getUsername()).thenReturn("nuevo-conductor");
+        when(conductor.getRol()).thenReturn("CONDUCTOR");
+        when(authService.crearConductor(
+                "nuevo-conductor", "Clave1234", "A4", LocalDate.of(2030, 12, 31)))
+                .thenReturn(conductor);
+
+        String respuestas = String.join("\n",
+                "2",
+                "nuevo-conductor",
+                "A4",
+                "2030-12-31",
+                "0",
+                "");
+        var entradaOriginal = System.in;
+        var salidaOriginal = System.out;
+        ByteArrayOutputStream salida = new ByteArrayOutputStream();
+        try {
+            System.setIn(new ByteArrayInputStream(respuestas.getBytes(StandardCharsets.UTF_8)));
+            System.setOut(new PrintStream(salida, true, StandardCharsets.UTF_8));
+            new ConsolaOrdenes(
+                    authService,
+                    mock(OrdenService.class),
+                    mock(CamionService.class),
+                    mock(SolicitudService.class),
+                    prompt -> "Clave1234").run();
+        } finally {
+            System.setIn(entradaOriginal);
+            System.setOut(salidaOriginal);
+        }
+
+        assertThat(salida.toString(StandardCharsets.UTF_8))
+                .contains("Cuenta de conductor creada")
+                .contains("Un administrador debe asignarte un camión")
+                .contains("MENÚ DE CONDUCTOR");
+        verify(authService).crearConductor(
+                "nuevo-conductor", "Clave1234", "A4", LocalDate.of(2030, 12, 31));
     }
 
     @Test
@@ -185,20 +228,14 @@ class FlujoClienteTests {
         String respuestas = String.join("\n",
                 "1",
                 "conductor1",
-                "Conductor1234",
                 "1",
-                "",
                 "2",
                 "10",
-                "",
                 "3",
                 "11",
-                "",
                 "4",
-                "",
                 "5",
                 "12",
-                "",
                 "6",
                 "0",
                 "");
@@ -209,19 +246,61 @@ class FlujoClienteTests {
         try {
             System.setIn(entrada);
             System.setOut(new PrintStream(salida, true, StandardCharsets.UTF_8));
-            new ConsolaInicioSesion(authService, solicitudService).run();
+            new ConsolaOrdenes(
+                    authService,
+                    mock(OrdenService.class),
+                    mock(CamionService.class),
+                    solicitudService,
+                    prompt -> "Conductor1234").run();
         } finally {
             System.setIn(entradaOriginal);
             System.setOut(salidaOriginal);
         }
 
         assertThat(salida.toString(StandardCharsets.UTF_8))
-                .contains("MENÚ CONDUCTOR")
+                .contains("MENÚ DE CONDUCTOR")
                 .contains("Seguirá pendiente para otros conductores");
         verify(solicitudService).listarDisponibles("conductor1");
         verify(solicitudService).listarAsignadas("conductor1");
         verify(solicitudService).aceptar(10L, "conductor1");
         verify(solicitudService).rechazar(11L, "conductor1");
         verify(solicitudService).completar(12L, "conductor1");
+    }
+
+    @Test
+    void administradorVeLasOpcionesDeGestion() {
+        AuthService authService = mock(AuthService.class);
+        Usuario admin = mock(Usuario.class);
+        when(admin.getUsername()).thenReturn("admin");
+        when(admin.getRol()).thenReturn("ADMIN");
+        when(authService.autenticar("admin", "Admin1234")).thenReturn(Optional.of(admin));
+
+        String respuestas = String.join("\n",
+                "1",
+                "admin",
+                "3",
+                "0",
+                "");
+        var entradaOriginal = System.in;
+        var salidaOriginal = System.out;
+        ByteArrayOutputStream salida = new ByteArrayOutputStream();
+        try {
+            System.setIn(new ByteArrayInputStream(respuestas.getBytes(StandardCharsets.UTF_8)));
+            System.setOut(new PrintStream(salida, true, StandardCharsets.UTF_8));
+            new ConsolaOrdenes(
+                    authService,
+                    mock(OrdenService.class),
+                    mock(CamionService.class),
+                    mock(SolicitudService.class),
+                    prompt -> "Admin1234").run();
+        } finally {
+            System.setIn(entradaOriginal);
+            System.setOut(salidaOriginal);
+        }
+
+        assertThat(salida.toString(StandardCharsets.UTF_8))
+                .contains("ADMINISTRACIÓN")
+                .contains("Administrar usuarios")
+                .contains("Administrar camiones");
     }
 }

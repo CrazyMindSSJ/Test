@@ -1,0 +1,65 @@
+services:
+  spring-service:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: aws-proyecto-il3/spring-service:latest
+    environment:
+      SPRING_PROFILES_ACTIVE: aws
+      DB_HOST: ${DB_HOST:-postgres}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:-productos}
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres-demo-password}
+      JWT_SECRET: ${JWT_SECRET:-local-compose-only-key-do-not-use-in-production}
+    ports:
+      - "8080:8080"
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 768M
+    networks:
+      - microservices
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-productos}
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres-demo-password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+    networks:
+      - microservices
+
+  flask-orders:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: aws-proyecto-il3/flask-orders:latest
+    environment:
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      SQS_QUEUE_URL: ${SQS_QUEUE_URL:-}
+    ports:
+      - "8081:8080"
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+    networks:
+      - microservices
+
+networks:
+  microservices:
+    driver: overlay
+
+volumes:
+  postgres_data:

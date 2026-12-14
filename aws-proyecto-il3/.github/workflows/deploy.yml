@@ -1,0 +1,89 @@
+name: Build, test and deploy AWS microservices
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: us-east-1
+  SPRING_ECR_REPOSITORY: spring-service
+  FLASK_ECR_REPOSITORY: flask-orders
+  SWARM_STACK_NAME: aws-proyecto-il3
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test Spring Boot
+        run: mvn -B test
+      - name: Test Flask microservice
+        run: |
+          python -m pip install -r aws-proyecto-il3/app/requirements.txt
+          python -m pytest aws-proyecto-il3/app/test_main.py -q
+
+  deploy:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push Spring image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build -t "$REGISTRY/$SPRING_ECR_REPOSITORY:${{ github.sha }}" .
+          docker push "$REGISTRY/$SPRING_ECR_REPOSITORY:${{ github.sha }}"
+      - name: Build and push Flask image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build -t "$REGISTRY/$FLASK_ECR_REPOSITORY:${{ github.sha }}" aws-proyecto-il3
+          docker push "$REGISTRY/$FLASK_ECR_REPOSITORY:${{ github.sha }}"
+      - name: Deploy Docker services with SSM
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          STACK_NAME: ${{ env.SWARM_STACK_NAME }}
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          MANAGER_ID=$(aws cloudformation describe-stacks \
+            --stack-name "$STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='ManagerInstanceId'].OutputValue | [0]" \
+            --output text)
+          test -n "$MANAGER_ID" && test "$MANAGER_ID" != "None"
+          COMMANDS=$(jq -n \
+            --arg registry "$REGISTRY" \
+            --arg sha "$COMMIT_SHA" \
+            '[ "set -e",
+              ("aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin " + ($registry | split("/") | .[0])),
+              ("docker pull " + $registry + "/spring-service:" + $sha),
+              ("docker pull " + $registry + "/flask-orders:" + $sha),
+              ("docker service update --image " + $registry + "/spring-service:" + $sha + " aws-proyecto-il3_spring-service"),
+              ("docker service update --image " + $registry + "/flask-orders:" + $sha + " aws-proyecto-il3_flask-orders")
+            ]')
+          aws ssm send-command \
+            --document-name "AWS-RunShellScript" \
+            --instance-ids "$MANAGER_ID" \
+            --parameters "$(jq -cn --argjson commands "$COMMANDS" '{commands:$commands}')" \
+            --comment "Deploy commit ${{ github.sha }}"

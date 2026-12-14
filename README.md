@@ -8,15 +8,15 @@ API REST para registrar usuarios, crear solicitudes de retiro de residuos y asig
 .\mvnw.cmd spring-boot:run
 ```
 
-Al iniciar, el menú de inicio de sesión aparece en la terminal y la API queda disponible en `http://localhost:8080`. Las solicitudes que alcanzan la capa MVC bajo `/api/**` se registran en la consola del servidor. El menú interactivo utiliza el perfil `login-console` de forma predeterminada.
+Al iniciar, la consola de gestión aparece en la terminal y la API queda disponible en `http://localhost:8080`. Las solicitudes que alcanzan la capa MVC bajo `/api/**` se registran en la consola del servidor. La interfaz incluye los flujos para clientes, conductores y administración.
 
 En VS Code, selecciona la configuración **ProductosServiceApplication** y ejecútala con **F5** para responder al menú desde la terminal integrada. También puedes abrir una terminal integrada y ejecutar:
 
 ```powershell
-.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=login-console"
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=console"
 ```
 
-El menú permite iniciar sesión con cualquier cuenta registrada, muestra su nombre y rol, y permite cerrar la sesión o salir. En una terminal compatible, la contraseña no se muestra al escribirla. Para iniciar la API sin el menú interactivo, ejecuta `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=default"`.
+La consola permite iniciar sesión con cualquier cuenta registrada, y muestra las opciones correspondientes al rol. Las nuevas altas de conductor solicitan tipo y vencimiento de licencia; después, un administrador debe asignarles un camión. Las contraseñas se leen sin mostrarse en pantalla. Para iniciar la API sin el menú interactivo, ejecuta `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=default"`.
 
 La base H2 de esta versión se crea en `data/productos-v2.mv.db`; la base anterior `data/productos.mv.db` no se modifica. Los datos de muestra se agregan solo cuando la base nueva no tiene usuarios.
 
@@ -32,11 +32,13 @@ Contraseña para cada cuenta de muestra: `Cliente1234` para clientes y `Conducto
 
 Estas credenciales son exclusivamente para desarrollo local. No deben usarse en producción.
 
+Las cuentas `USER` guardadas de versiones anteriores se conservan como están y no se convierten automáticamente. Las nuevas altas de conductor requieren una licencia vigente y la asignación a un camión para poder operar.
+
 El inicializador carga tres clientes, tres conductores con licencia vigente, tres flotas (una por comuna), tres camiones y tres solicitudes pendientes de ejemplo.
 
-Al iniciar sesión como cliente, el menú permite consultar sus solicitudes y crear una nueva mediante un formulario en la terminal. Después de mostrar una lista, resultado o mensaje informativo, la aplicación espera a que se presione Enter antes de volver al menú. El formulario solicita el tipo de residuo y el peso en kilogramos; el nombre, la dirección y la comuna se obtienen del perfil del cliente, y la solicitud se asigna a la flota de esa comuna. La base de demostración incluye tres clientes (`cliente1` a `cliente3`), tres flotas para `LA_FLORIDA`, `PUENTE_ALTO` y `LA_PINTANA`, y un camión asignado a cada flota.
+El menú de clientes y usuarios permite crear y consultar solicitudes, además de conservar las opciones de órdenes. Una solicitud pide tipo de residuo y peso; el nombre, la dirección y la comuna se obtienen del perfil, y la solicitud se asigna a la flota de esa comuna. El registro de cliente solicita los datos necesarios para crear ese perfil. La base de demostración incluye tres clientes (`cliente1` a `cliente3`), tres flotas para `LA_FLORIDA`, `PUENTE_ALTO` y `LA_PINTANA`, y un camión asignado a cada flota.
 
-Al iniciar sesión como conductor, el menú permite ver las solicitudes pendientes de la flota de su camión, aceptarlas, rechazarlas, consultar las asignadas y finalizar las que ya tomó. Un rechazo queda registrado para ese conductor: la solicitud conserva el estado `PENDIENTE` y puede ser aceptada por otro conductor de la misma flota, pero no vuelve a aparecer en la lista del conductor que la rechazó.
+El menú de conductor permite ver las solicitudes pendientes de la flota de su camión, aceptarlas, rechazarlas, consultar las asignadas y finalizar las que ya tomó. Un rechazo queda registrado para ese conductor: la solicitud conserva el estado `PENDIENTE` y puede ser aceptada por otro conductor de la misma flota, pero no vuelve a aparecer en la lista del conductor que la rechazó. El menú de administración permite listar, crear, editar y eliminar usuarios, además de administrar camiones; las opciones disponibles dependen del rol de la cuenta autenticada.
 
 ## Flujo de solicitudes
 
@@ -50,3 +52,5 @@ Al iniciar sesión como conductor, el menú permite ver las solicitudes pendient
 Clientes pueden consultar sus solicitudes mediante `GET /api/solicitudes/mias`; usuarios autenticados pueden consultar las flotas con `GET /api/flotas`.
 
 `POST /api/auth/register` crea una cuenta de cliente y requiere `username`, `password`, `rut`, `nombre`, `apellido`, `edad`, `comuna`, `calle` y `numCalle`.
+
+Las nuevas cuentas genéricas se crean como `CONDUCTOR`, nunca como `USER`. Para crear conductores desde `POST /api/usuarios`, envía `username`, `password`, `rol: "CONDUCTOR"`, `tipoLicencia` y `fechaVencimientoLicencia` (formato `AAAA-MM-DD`). Luego asigna el conductor a un camión.

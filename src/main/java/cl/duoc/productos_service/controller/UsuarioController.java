@@ -35,6 +35,13 @@ public class UsuarioController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Usuario crear(@Valid @RequestBody UsuarioAdminRequest solicitud) {
+        if ("CONDUCTOR".equalsIgnoreCase(solicitud.rol())) {
+            return authService.crearConductor(
+                    solicitud.username(),
+                    solicitud.password(),
+                    solicitud.tipoLicencia(),
+                    solicitud.fechaVencimientoLicencia());
+        }
         return authService.crear(solicitud.username(), solicitud.password(), solicitud.rol());
     }
 

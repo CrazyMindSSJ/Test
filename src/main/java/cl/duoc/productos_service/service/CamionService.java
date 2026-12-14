@@ -36,6 +36,13 @@ public class CamionService {
     }
 
     @Transactional
+    public Camion asignarConductor(String patente, Long conductorId) {
+        Camion camion = buscar(normalizarPatente(patente));
+        camion.setConductor(resolverConductor(conductorId, camion.getPatente()));
+        return camionRepository.save(camion);
+    }
+
+    @Transactional
     public Camion crear(CamionRequest solicitud) {
         Flota flota = resolverFlota(solicitud);
         String patente = normalizarPatente(solicitud.patente());
